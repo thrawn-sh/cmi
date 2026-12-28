@@ -1,0 +1,44 @@
+# Written by gitea-configurator (shadowhunt/avatar, mirrors in config.yaml);
+# changes made here are overwritten, make them there.
+name: Mirror
+
+# main, and only main, to the public mirror on GitHub: a push mirror of
+# Gitea would push every branch (renovate/…) and tag as well, and Gitea has
+# no filter for it. MIRROR_TOKEN is a secret of the owner of this
+# repository, a GitHub token with Contents: Read and write on the mirror.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# a later push holds the commits of an earlier one
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+jobs:
+  Mirror:
+    runs-on: node-lts
+    timeout-minutes: 5
+    steps:
+      # the full history: the mirror gets every commit
+      - name: Checkout
+        uses: actions/checkout@main
+        with:
+          fetch_depth: "0"
+
+      # a fast-forward only: should main on GitHub ever differ, the push
+      # fails instead of overwriting it
+      - name: Push main to GitHub
+        env:
+          MIRROR_TOKEN: ${{ secrets.MIRROR_TOKEN }}
+        run: |
+          if [ -z "${MIRROR_TOKEN}" ]; then
+            echo "the secret MIRROR_TOKEN is not set" >&2
+            exit 1
+          fi
+          authorization="$(printf 'x-access-token:%s' "${MIRROR_TOKEN}" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${authorization}" \
+            push https://github.com/thrawn-sh/cmi.git "${GITHUB_SHA}:refs/heads/main"
